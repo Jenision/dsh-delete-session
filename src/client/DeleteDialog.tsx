@@ -11,6 +11,7 @@ const DELETE_TIMEOUT_MS = 15_000
 export interface DeleteRequest {
   readonly sessionId: SessionId
   readonly displayTitle: string
+  readonly workspaceId?: string
 }
 
 export interface DeleteDialogInjected {
@@ -18,7 +19,7 @@ export interface DeleteDialogInjected {
     readonly deleteRequest: SnapshotStore<DeleteRequest | null>
   }
   readonly dismiss: () => void
-  readonly onDeleted?: (sessionId: SessionId) => void
+  readonly onDeleted?: (sessionId: SessionId, workspaceId?: string) => void
 }
 
 export type DeleteDialogProps = PropsHooks<DeleteDialogInjected['hooks']>
@@ -53,7 +54,7 @@ function DeleteConfirmForm({
 }: {
   request: DeleteRequest
   dismiss: () => void
-  onDeleted?: (sessionId: SessionId) => void
+  onDeleted?: (sessionId: SessionId, workspaceId?: string) => void
   t: DeleteDialogProps['t']
 }) {
   const [deleting, setDeleting] = useState(false)
@@ -114,7 +115,7 @@ function DeleteConfirmForm({
       }
       if (mountedRef.current) {
         setDeleting(false)
-        onDeleted?.(request.sessionId)
+        onDeleted?.(request.sessionId, request.workspaceId)
         dismiss()
       }
     } catch (err: unknown) {

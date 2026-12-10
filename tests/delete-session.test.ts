@@ -118,3 +118,131 @@ describe('filesystem cleanup helpers', () => {
     assert.deepEqual(updatedWs.tables.workspaces.default.sessionIds, ['sess-keep'])
   })
 })
+
+describe('post-delete home navigation', () => {
+  it('navigates home via uiWorkspace.startSession when deleting the active mainView session', async () => {
+    const { findSessionWorkspaceId, isCurrentMainSession, navigateHomeAfterDelete } = await import('../src/client/navigation.ts')
+    const targetId = brandString<SessionId>('sess-active')
+    const startedWith: Array<string | undefined> = []
+
+    const services: Record<string, unknown> = {
+      workspaces: {
+        list: {
+          getSnapshot: () => ({
+            items: [
+              { workspaceId: 'ws-1', sessionIds: ['sess-active', 'sess-other'] },
+            ],
+          }),
+        },
+      },
+      sessions: {
+        retainInfo: (id: SessionId) => ({
+          getSnapshot: () => ({
+            retainedBy: { mainView: id === targetId ? 1 : 0 },
+          }),
+        }),
+        list: {
+          getSnapshot: () => ({ byId: {} }),
+          subscribe: () => () => {},
+        },
+      },
+      uiWorkspace: {
+        startSession: (workspaceId?: string) => {
+          startedWith.push(workspaceId)
+        },
+      },
+    }
+    const ctx = { get: (name: string) => services[name] }
+
+    const wsId = findSessionWorkspaceId(ctx, targetId)
+    assert.equal(wsId, 'ws-1')
+    assert.equal(isCurrentMainSession(ctx, targetId), true)
+
+    const navigated = await navigateHomeAfterDelete(ctx, targetId, wsId)
+    assert.equal(navigated, true)
+    assert.deepEqual(startedWith, ['ws-1'])
+  })
+
+  it('does not navigate when deleting a non-active session', async () => {
+    const { isCurrentMainSession, navigateHomeAfterDelete } = await import('../src/client/navigation.ts')
+    const activeId = brandString<SessionId>('sess-active')
+    const otherId = brandString<SessionId>('sess-other')
+    const startedWith: Array<string | undefined> = []
+
+    const services: Record<string, unknown> = {
+      sessions: {
+        retainInfo: (id: SessionId) => ({
+          getSnapshot: () => ({
+            retainedBy: { mainView: id === activeId ? 1 : 0 },
+          }),
+        }),
+        list: {
+          getSnapshot: () => ({ byId: {} }),
+          subscribe: () => () => {},
+        },
+      },
+      uiWorkspace: {
+        startSession: (workspaceId?: string) => {
+          startedWith.push(workspaceId)
+        },
+      },
+    }
+    const ctx = { get: (name: string) => services[name] }
+
+    assert.equal(isCurrentMainSession(ctx, otherId), false)
+    const navigated = await navigateHomeAfterDelete(ctx, otherId, 'ws-1')
+    assert.equal(navigated, false)
+    assert.deepEqual(startedWith, [])
+  })
+
+  it('waits for session list removal before starting a new home session and falls back when workspace is gone', async () => {
+    const { navigateHomeAfterDelete } = await import('../src/client/navigation.ts')
+    const targetId = brandString<SessionId>('sess-blank')
+    const startedWith: Array<string | undefined> = []
+    const listeners = new Set<() => void>()
+    let presentInList = true
+
+    const services: Record<string, unknown> = {
+      workspaces: {
+        list: {
+          getSnapshot: () => ({
+            items: [{ workspaceId: 'ws-other', sessionIds: [] }],
+          }),
+        },
+      },
+      sessions: {
+        retainInfo: (id: SessionId) => ({
+          getSnapshot: () => ({
+            retainedBy: { mainView: id === targetId ? 1 : 0 },
+          }),
+        }),
+        list: {
+          getSnapshot: () => ({
+            byId: presentInList ? { [targetId]: { retainedBy: { mainView: 1 } } } : {},
+          }),
+          subscribe: (listener: () => void) => {
+            listeners.add(listener)
+            return () => { listeners.delete(listener) }
+          },
+        },
+      },
+      uiWorkspace: {
+        startSession: (workspaceId?: string) => {
+          startedWith.push(workspaceId)
+        },
+      },
+    }
+    const ctx = { get: (name: string) => services[name] }
+
+    const pending = navigateHomeAfterDelete(ctx, targetId, 'ws-removed', 200)
+    assert.deepEqual(startedWith, [])
+
+    presentInList = false
+    for (const listener of listeners) listener()
+
+    const navigated = await pending
+    assert.equal(navigated, true)
+    assert.deepEqual(startedWith, [undefined])
+  })
+})
+

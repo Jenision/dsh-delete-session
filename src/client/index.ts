@@ -20,6 +20,7 @@ import {
   type DeleteRequest,
 } from './DeleteDialog.tsx'
 import { en, NS, zh, type DeleteSessionKey } from './locales.ts'
+import { findSessionWorkspaceId, navigateHomeAfterDelete } from './navigation.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {
@@ -55,6 +56,7 @@ export function apply(ctx: ClientContext): void {
         deleteRequest.set({
           sessionId: target.sessionId,
           displayTitle: target.displayTitle,
+          workspaceId: findSessionWorkspaceId(ctx, target.sessionId),
         })
       },
     }],
@@ -67,6 +69,9 @@ export function apply(ctx: ClientContext): void {
     inject: (): DeleteDialogInjected => ({
       hooks: { deleteRequest },
       dismiss: () => { deleteRequest.set(null) },
+      onDeleted: (sessionId, workspaceId) => {
+        void navigateHomeAfterDelete(ctx, sessionId, workspaceId)
+      },
     }),
   }, DeleteSessionDialog))
 }
